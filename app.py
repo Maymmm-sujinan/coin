@@ -47,6 +47,7 @@ html, body, [data-testid="stApp"], [data-testid="stApp"] :is(
     color: #eaf7f0;
 }
 [data-testid="stHeader"] { background: transparent; color: #eaf7f0; }
+[data-testid="stAppDeployButton"], [data-testid="stMainMenu"], #MainMenu { display: none; }
 [data-testid="stMain"] :is(h1, h2, h3, [data-testid="stMetricValue"]) { color: #f4fbf6; }
 [data-testid="stMain"] :is([data-testid="stCaptionContainer"], [data-testid="stMetricLabel"], figcaption),
 [data-testid="stMain"] :is([data-testid="stCaptionContainer"], [data-testid="stMetricLabel"]) p {
