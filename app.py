@@ -37,7 +37,7 @@ PAGE_STYLE = """
 @import url("https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&display=swap");
 :root { --coin-font: "Noto Sans Thai", "Thonburi", "Leelawadee UI", Arial, sans-serif; }
 html, body, [data-testid="stApp"], [data-testid="stApp"] :is(
-    h1, h2, h3, p, button, label, input, small, figcaption, li,
+    h1, h2, h3, h4, p, button, label, input, small, figcaption, li,
     [data-testid="stMetricValue"], [data-testid="stMetricLabel"]
 ) {
     font-family: var(--coin-font);
@@ -144,6 +144,43 @@ html, body, [data-testid="stApp"], [data-testid="stApp"] :is(
     padding: 1rem;
 }
 .st-key-coin_summary [data-testid="stMetricValue"] { color: #aaf2c5 !important; }
+.st-key-coin_summary [data-testid="stMetricLabel"] p { white-space: normal; }
+.coin-chart-title {
+    color: #e8f7ee;
+    font-size: .85rem;
+    margin: 0 0 .5rem;
+    font-weight: 600;
+}
+ul.coin-chart, ul.coin-breakdown {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.coin-chart li {
+    display: grid;
+    grid-template-columns: 3.25rem minmax(1rem, 1fr) auto;
+    align-items: center;
+    gap: .5rem;
+    color: #e7f7ee;
+    font-size: .8rem;
+    margin: 0 0 .4rem;
+}
+.coin-chart-track {
+    height: .5rem;
+    border-radius: 1rem;
+    overflow: hidden;
+    background: #244c3e;
+}
+.coin-chart-fill {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: #86e3af;
+}
+.coin-chart strong {
+    color: #d9f9e6;
+    font-variant-numeric: tabular-nums;
+}
 .coin-breakdown {
     list-style: none;
     padding: 0;
@@ -155,8 +192,8 @@ html, body, [data-testid="stApp"], [data-testid="stApp"] :is(
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto;
     align-items: center;
-    gap: clamp(.5rem, 3vw, 1.25rem);
-    padding: .6rem .75rem;
+    gap: .5rem;
+    padding: .35rem .5rem;
     background: #193a30;
     border-radius: .6rem;
     color: #f1fff6;
@@ -165,7 +202,7 @@ html, body, [data-testid="stApp"], [data-testid="stApp"] :is(
 .coin-breakdown .coin-quantity { color: #dcf3e7; }
 .coin-breakdown strong {
     color: #aaf2c5;
-    min-width: 4.25rem;
+    min-width: 3rem;
     text-align: end;
 }
 </style>
@@ -432,6 +469,25 @@ def reset_on_image_change(image_key):
     st.session_state.preview_expanded = False
 
 
+def show_coin_chart(counts):
+    max_count = max(counts.values())
+    bars = []
+    for value in DENOMINATIONS:
+        quantity = counts[value]
+        width = 100 * quantity / max_count
+        bars.append(
+            f'<li><span>{value} บาท</span>'
+            f'<span class="coin-chart-track" aria-hidden="true">'
+            f'<span class="coin-chart-fill" style="width:{width:.1f}%"></span></span>'
+            f'<strong>{quantity}</strong></li>'
+        )
+    st.html(
+        '<h4 class="coin-chart-title">จำนวนเหรียญแยกตามมูลค่า</h4>'
+        '<ul class="coin-chart" aria-label="จำนวนเหรียญแยกตามมูลค่า">'
+        + "".join(bars) + "</ul>"
+    )
+
+
 def main():
     st.set_page_config(page_title="Coin · นับเหรียญไทยจากภาพ")
     st.html(PAGE_STYLE)
@@ -487,24 +543,28 @@ def main():
             st.metric("ยอดเงิน", "ยังไม่ทราบ")
             st.caption(f"ยังระบุชนิดไม่ได้ทั้ง {unassigned} เหรียญ")
             return
-        label = "ยอดเฉพาะเหรียญที่ระบุชนิดได้" if unassigned else "ยอดรวม"
-        st.metric(label, f"{total} บาท")
-        if unassigned:
-            st.caption(f"ยังระบุชนิดไม่ได้ {unassigned} เหรียญ จึงยังไม่รวมในยอดด้านบน")
+        summary_column, chart_column = st.columns([3, 2], gap="medium")
+        with summary_column:
+            label = "ยอดเฉพาะเหรียญที่ระบุชนิดได้" if unassigned else "ยอดรวม"
+            st.metric(label, f"{total} บาท")
+            if unassigned:
+                st.caption(f"ยังไม่รวม {unassigned} เหรียญที่ระบุชนิดไม่ได้")
 
-        rows = []
-        for value in DENOMINATIONS:
-            quantity = counts[value]
-            if quantity:
-                rows.append(
-                    f'<li><span>เหรียญ {value} บาท</span>'
-                    f'<span class="coin-quantity">× {quantity} เหรียญ</span>'
-                    f'<strong>{value * quantity} บาท</strong></li>'
-                )
-        st.html(
-            '<ul class="coin-breakdown" aria-label="จำนวนและยอดเงินแยกตามชนิดเหรียญ">'
-            + "".join(rows) + "</ul>"
-        )
+            rows = []
+            for value in DENOMINATIONS:
+                quantity = counts[value]
+                if quantity:
+                    rows.append(
+                        f'<li><span>เหรียญ {value} บาท</span>'
+                        f'<span class="coin-quantity">× {quantity} เหรียญ</span>'
+                        f'<strong>{value * quantity} บาท</strong></li>'
+                    )
+            st.html(
+                '<ul class="coin-breakdown" aria-label="จำนวนและยอดเงินแยกตามชนิดเหรียญ">'
+                + "".join(rows) + "</ul>"
+            )
+        with chart_column:
+            show_coin_chart(counts)
 
 
 if __name__ == "__main__":
