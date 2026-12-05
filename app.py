@@ -1,4 +1,6 @@
+from base64 import b64encode
 from hashlib import sha256
+from html import escape
 
 import cv2
 import numpy as np
@@ -27,25 +29,144 @@ MIN_IMAGE_SHORT_SIDE = 480
 QUALITY_MAX_SIDE = 640
 PREVIEW_MAX_WIDTH = 640
 PREVIEW_MAX_HEIGHT = 440
+EXPANDED_MAX_WIDTH = 960
+EXPANDED_MAX_HEIGHT = 900
 
 PAGE_STYLE = """
 <style>
+@import url("https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;500;600;700&display=swap");
+:root { --coin-font: "Noto Sans Thai", "Thonburi", "Leelawadee UI", Arial, sans-serif; }
+html, body, [data-testid="stApp"], [data-testid="stApp"] :is(
+    h1, h2, h3, p, button, label, input, small, figcaption, li,
+    [data-testid="stMetricValue"], [data-testid="stMetricLabel"]
+) {
+    font-family: var(--coin-font);
+}
+[data-testid="stAppViewContainer"] {
+    background: radial-gradient(ellipse at 15% 0%, #174d37 0%, #102e23 34%, #080d0c 78%);
+    color: #eaf7f0;
+}
+[data-testid="stHeader"] { background: transparent; color: #eaf7f0; }
+[data-testid="stMain"] :is(h1, h2, h3, [data-testid="stMetricValue"]) { color: #f4fbf6; }
+[data-testid="stMain"] :is([data-testid="stCaptionContainer"], [data-testid="stMetricLabel"], figcaption),
+[data-testid="stMain"] :is([data-testid="stCaptionContainer"], [data-testid="stMetricLabel"]) p {
+    color: #daeee3;
+    opacity: 1;
+}
 .st-key-coin_header {
-    border-inline-start: 4px solid #2ca375;
+    border-inline-start: 4px solid #57d495;
     padding-inline-start: 1rem;
 }
-.st-key-coin_upload {
+.st-key-coin_upload, .st-key-coin_result {
+    background: #102a22;
+    border: 1px solid #315547;
     border-radius: 16px;
+    padding: 1rem;
 }
-.st-key-coin_result {
-    border-radius: 16px;
+.st-key-coin_upload [data-testid="stWidgetLabel"] p { color: #eaf7f0; }
+.st-key-coin_upload [data-testid="stFileUploaderDropzone"] {
+    background: #1b3b30;
+    color: #eaf7f0;
+    border: 1px dashed #5e8d78;
 }
-.st-key-coin_result [data-testid="stImage"] {
-    display: flex;
-    justify-content: center;
+.st-key-coin_upload [data-testid="stFileUploaderDropzoneInstructions"] {
+    color: #e7f7ee;
 }
-.st-key-coin_result img {
+.st-key-coin_upload [data-testid="stFileUploaderDropzoneInstructions"] :is(span, small, p) {
+    color: #e7f7ee;
+}
+.st-key-coin_upload [data-testid="stFileUploaderDropzone"] button {
+    color: #153b2b;
+    background: #f0fff6;
+    border-color: #f0fff6;
+    font-weight: 600;
+}
+.st-key-coin_upload [data-testid="stFileUploaderDropzone"] button:hover {
+    color: #0b2b1a;
+    background: #bceecd;
+}
+.st-key-coin_upload button[aria-label="Add files"] { display: none; }
+.st-key-toggle_sample button {
+    background: #86e3af;
+    border: 1px solid #86e3af;
+    color: #0b2b1a;
+    font-weight: 600;
+}
+.st-key-toggle_sample button:hover {
+    background: #adf2c9;
+    border-color: #adf2c9;
+    color: #0b2b1a;
+}
+.coin-preview { margin: 0; text-align: center; }
+.coin-preview img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin-inline: auto;
     border-radius: 12px;
+}
+.coin-preview figcaption {
+    margin-top: .5rem;
+    font-size: .85rem;
+}
+.st-key-toggle_preview button {
+    background: #e4f8ec;
+    border-color: #e4f8ec;
+    color: #113b29;
+    font-weight: 600;
+}
+.st-key-toggle_preview button:hover {
+    background: #bdf0d0;
+    color: #113b29;
+}
+.coin-quality {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .35rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+.coin-quality li {
+    background: #3b2f18;
+    border: 1px solid #74592d;
+    border-radius: .9rem;
+    color: #ffe0a5;
+    font-size: .78rem;
+    line-height: 1.45;
+    margin: 0;
+    padding: .24rem .6rem;
+}
+.st-key-coin_summary {
+    background: #102a22;
+    border: 1px solid #416854;
+    border-radius: 16px;
+    padding: 1rem;
+}
+.st-key-coin_summary [data-testid="stMetricValue"] { color: #aaf2c5 !important; }
+.coin-breakdown {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    display: grid;
+    gap: .4rem;
+}
+.coin-breakdown li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: clamp(.5rem, 3vw, 1.25rem);
+    padding: .6rem .75rem;
+    background: #193a30;
+    border-radius: .6rem;
+    color: #f1fff6;
+    font-size: .9rem;
+}
+.coin-breakdown .coin-quantity { color: #dcf3e7; }
+.coin-breakdown strong {
+    color: #aaf2c5;
+    min-width: 4.25rem;
+    text-align: end;
 }
 </style>
 """
@@ -241,13 +362,40 @@ def summarize_detected_coins(coins):
     )
 
 
-def preview_image(image_rgb):
+def show_quality_warnings(warnings):
+    if warnings:
+        items = "".join(f"<li>{escape(warning)}</li>" for warning in warnings)
+        st.html(f'<ul class="coin-quality" aria-label="คำเตือนคุณภาพภาพ">{items}</ul>')
+
+
+def preview_image(image_rgb, max_width=PREVIEW_MAX_WIDTH, max_height=PREVIEW_MAX_HEIGHT):
     height, width = image_rgb.shape[:2]
-    scale = min(PREVIEW_MAX_WIDTH / width, PREVIEW_MAX_HEIGHT / height, 1)
+    scale = min(max_width / width, max_height / height, 1)
     if scale == 1:
         return image_rgb
     size = (max(1, round(width * scale)), max(1, round(height * scale)))
     return cv2.resize(image_rgb, size, interpolation=cv2.INTER_AREA)
+
+
+def toggle_preview():
+    st.session_state.preview_expanded = not st.session_state.get("preview_expanded", False)
+
+
+def show_image(image_rgb, caption):
+    expanded = st.session_state.get("preview_expanded", False)
+    st.button("ย่อภาพ" if expanded else "ขยายภาพ", key="toggle_preview", on_click=toggle_preview)
+    max_width = EXPANDED_MAX_WIDTH if expanded else PREVIEW_MAX_WIDTH
+    max_height = EXPANDED_MAX_HEIGHT if expanded else PREVIEW_MAX_HEIGHT
+    fitted = preview_image(image_rgb, max_width, max_height)
+    _, encoded = cv2.imencode(".jpg", cv2.cvtColor(fitted, cv2.COLOR_RGB2BGR))
+    data = b64encode(encoded.tobytes()).decode("ascii")
+    description = escape(caption)
+    st.html(
+        '<figure class="coin-preview">'
+        f'<img src="data:image/jpeg;base64,{data}" alt="{description}" '
+        f'width="{fitted.shape[1]}" height="{fitted.shape[0]}">'
+        f'<figcaption>{description}</figcaption></figure>'
+    )
 
 
 def hide_sample():
@@ -256,10 +404,13 @@ def hide_sample():
 
 def select_image():
     upload = st.file_uploader(
-        "อัปโหลดภาพ JPG หรือ PNG",
+        "อัปโหลดภาพ 1 ไฟล์ (JPG หรือ PNG)",
         type=("jpg", "jpeg", "png"),
+        accept_multiple_files=False,
         on_change=hide_sample,
     )
+    if upload is not None:
+        st.caption("ต้องการเปลี่ยนภาพ ให้กด × ที่ไฟล์เดิมแล้วเลือกภาพใหม่")
     show_sample = st.session_state.get("show_sample", False)
     label = "ซ่อนภาพตัวอย่าง" if show_sample else "กดเพื่อดูภาพตัวอย่าง"
     if st.button(label, key="toggle_sample"):
@@ -278,6 +429,7 @@ def reset_on_image_change(image_key):
         return
     st.session_state.active_image = image_key
     st.session_state.pop("detected_coins", None)
+    st.session_state.preview_expanded = False
 
 
 def main():
@@ -308,9 +460,8 @@ def main():
 
     if detect_coins is None and image_key != "sample":
         with st.container(border=True, key="coin_result"):
-            st.image(preview_image(image_rgb), caption="ภาพที่อัปโหลด")
-            for warning in quality_warnings:
-                st.warning(warning)
+            show_image(image_rgb, "ภาพที่อัปโหลด")
+            show_quality_warnings(quality_warnings)
             st.warning("ยังตรวจจับเหรียญในภาพอัปโหลดไม่ได้ในโหมดเดโม ลองกดดูภาพตัวอย่างด้านบน")
         return
 
@@ -323,29 +474,37 @@ def main():
 
     with st.container(border=True, key="coin_result"):
         st.metric("เหรียญที่ตรวจพบ", f"{len(coins)} เหรียญ")
-        st.image(
-            preview_image(annotate_image(image_rgb, coins)),
-            caption="ภาพพร้อมวงและหมายเลขเหรียญ",
-        )
-        for warning in quality_warnings:
-            st.warning(warning)
+        show_image(annotate_image(image_rgb, coins), "ภาพพร้อมวงและหมายเลขเหรียญ")
+        show_quality_warnings(quality_warnings)
         if not coins:
             st.warning("ไม่พบเหรียญในภาพ")
             return
 
-    st.subheader("สรุปมูลค่า")
-    st.caption("ประเมินจากสีและขนาดสัมพัทธ์ของเหรียญไทย 1, 2, 5 และ 10 บาท")
     counts, unassigned, total = summarize_detected_coins(coins)
-    if unassigned == len(coins):
-        st.caption("ยังระบุชนิดเหรียญไม่ได้ ลองถ่ายจากด้านบนและให้เห็นสีเหรียญชัดเจน")
-        return
-    if unassigned:
-        st.metric("ยอดเฉพาะเหรียญที่ระบุชนิดได้", f"{total} บาท")
-        st.caption(f"ยังระบุชนิดไม่ได้ {unassigned} เหรียญ")
-    else:
-        st.metric("ยอดรวม", f"{total} บาท")
-    for column, value in zip(st.columns(4), DENOMINATIONS):
-        column.metric(f"เหรียญ {value} บาท", counts[value])
+    with st.container(key="coin_summary"):
+        st.subheader("สรุปมูลค่า")
+        if unassigned == len(coins):
+            st.metric("ยอดเงิน", "ยังไม่ทราบ")
+            st.caption(f"ยังระบุชนิดไม่ได้ทั้ง {unassigned} เหรียญ")
+            return
+        label = "ยอดเฉพาะเหรียญที่ระบุชนิดได้" if unassigned else "ยอดรวม"
+        st.metric(label, f"{total} บาท")
+        if unassigned:
+            st.caption(f"ยังระบุชนิดไม่ได้ {unassigned} เหรียญ จึงยังไม่รวมในยอดด้านบน")
+
+        rows = []
+        for value in DENOMINATIONS:
+            quantity = counts[value]
+            if quantity:
+                rows.append(
+                    f'<li><span>เหรียญ {value} บาท</span>'
+                    f'<span class="coin-quantity">× {quantity} เหรียญ</span>'
+                    f'<strong>{value * quantity} บาท</strong></li>'
+                )
+        st.html(
+            '<ul class="coin-breakdown" aria-label="จำนวนและยอดเงินแยกตามชนิดเหรียญ">'
+            + "".join(rows) + "</ul>"
+        )
 
 
 if __name__ == "__main__":
