@@ -21,8 +21,34 @@ except ModuleNotFoundError as error:
 
 
 DENOMINATIONS = (1, 2, 5, 10)
+# Royal Thai Mint specifications for current circulation coins.
+COIN_DIAMETER_MM = {1: 20, 2: 21.75, 5: 24, 10: 26}
 MIN_IMAGE_SHORT_SIDE = 480
 QUALITY_MAX_SIDE = 640
+PREVIEW_MAX_WIDTH = 640
+PREVIEW_MAX_HEIGHT = 440
+
+PAGE_STYLE = """
+<style>
+.st-key-coin_header {
+    border-inline-start: 4px solid #2ca375;
+    padding-inline-start: 1rem;
+}
+.st-key-coin_upload {
+    border-radius: 16px;
+}
+.st-key-coin_result {
+    border-radius: 16px;
+}
+.st-key-coin_result [data-testid="stImage"] {
+    display: flex;
+    justify-content: center;
+}
+.st-key-coin_result img {
+    border-radius: 12px;
+}
+</style>
+"""
 DARK_MEAN_INTENSITY = 50
 BRIGHT_MEAN_INTENSITY = 220
 LOW_EDGE_VARIANCE = 60
@@ -34,11 +60,10 @@ def make_sample():
     coins = []
     positions = [(95, 105), (245, 105), (395, 105), (545, 105),
                  (170, 280), (320, 280), (470, 280)]
-    radii = (34, 34, 42, 42, 42, 49, 49)
+    radii = (36, 36, 43, 43, 43, 47, 47)
     for coin_id, ((x, y), radius) in enumerate(zip(positions, radii), start=1):
         coins.append({"id": coin_id, "x": x, "y": y, "radius": radius})
         cv2.circle(image, (x, y), radius, (176, 181, 189), -1, cv2.LINE_AA)
-        cv2.circle(image, (x, y), radius - 5, (119, 126, 140), 2, cv2.LINE_AA)
         if coin_id >= 6:
             cv2.circle(image, (x, y), radius - 11, (205, 164, 86), -1, cv2.LINE_AA)
     return image, coins
@@ -78,8 +103,54 @@ def image_quality_warnings(image_rgb):
     elif mean_intensity > BRIGHT_MEAN_INTENSITY:
         warnings.append("ภาพสว่างเกินไป ลองลดแสงจ้าหรือเลี่ยงแสงสะท้อน")
 
+    # Compare regional averages so texture alone cannot trigger a shadow warning.
+    tiles = cv2.resize(gray, (4, 4), interpolation=cv2.INTER_AREA)
+    dark, bright = np.percentile(tiles, (15, 85))
+    if dark < 100 and bright - dark >= 65:
+        warnings.append(
+            "แสงไม่สม่ำเสมอหรืออาจมีเงา ลองย้ายให้แสงส่องทั่วภาพและใช้พื้นหลังสีเรียบ"
+        )
     if cv2.Laplacian(gray, cv2.CV_64F).var() < LOW_EDGE_VARIANCE:
-        warnings.append("รายละเอียดขอบในภาพต่ำ ลองเช็กโฟกัสและถือกล้องให้นิ่ง")
+        warnings.append("ภาพอาจเบลอหรือรายละเอียดต่ำ ลองแตะโฟกัสที่เหรียญและถือกล้องให้นิ่ง")
+    return warnings
+
+
+def coin_quality_warnings(image_rgb, coins):
+    gray = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2GRAY)
+    height, width = gray.shape
+    dark_ids, glare_ids, soft_ids = [], [], []
+    for coin in coins:
+        x, y, radius = (int(coin[field]) for field in ("x", "y", "radius"))
+        half = int(radius * 0.6)
+        if half < 8 or not (0 <= x - half and x + half < width
+                            and 0 <= y - half and y + half < height):
+            continue
+        patch = gray[y - half:y + half + 1, x - half:x + half + 1]
+        if patch.mean() < DARK_MEAN_INTENSITY:
+            dark_ids.append(coin["id"])
+        if np.mean(patch >= 248) >= 0.12:
+            glare_ids.append(coin["id"])
+        if patch.shape[0] > 96:
+            patch = cv2.resize(patch, (96, 96), interpolation=cv2.INTER_AREA)
+        if cv2.Laplacian(patch, cv2.CV_64F).var() < 25:
+            soft_ids.append(coin["id"])
+
+    warnings = []
+    for ids, message in (
+        (dark_ids, "แสงน้อยบริเวณเหรียญหมายเลข {} ลองเพิ่มแสงให้ทั่ว"),
+        (glare_ids, "อาจมีแสงสะท้อนบริเวณเหรียญหมายเลข {} ลองเลี่ยงแฟลชหรือเปลี่ยนทิศทางแสง"),
+        (soft_ids, "รายละเอียดต่ำบริเวณเหรียญหมายเลข {} ลองเช็กโฟกัส"),
+    ):
+        if ids:
+            warnings.append(message.format(", ".join(map(str, ids))))
+
+    if any(
+        np.hypot(coin["x"] - other["x"], coin["y"] - other["y"])
+        <= 1.08 * (coin["radius"] + other["radius"])
+        for index, coin in enumerate(coins)
+        for other in coins[index + 1:]
+    ):
+        warnings.append("เหรียญบางคู่ชิดกัน ลองเว้นช่องว่างให้เห็นขอบของแต่ละเหรียญชัดเจน")
     return warnings
 
 
@@ -98,8 +169,63 @@ def annotate_image(image_rgb, coins):
     return marked
 
 
+def coin_color(image_hsv, coin):
+    x, y, radius = (int(coin[field]) for field in ("x", "y", "radius"))
+    height, width = image_hsv.shape[:2]
+    if radius < 8 or not (0 <= x - radius and x + radius < width
+                          and 0 <= y - radius and y + radius < height):
+        return "unknown"
+
+    patch = image_hsv[y - radius:y + radius + 1, x - radius:x + radius + 1]
+    offsets = np.arange(-radius, radius + 1) / radius
+    distance_sq = offsets[:, None] ** 2 + offsets[None, :] ** 2
+    hue, saturation, brightness = np.moveaxis(patch, -1, 0)
+    gold = (hue >= 12) & (hue <= 42) & (saturation >= 48) & (brightness >= 60)
+    core = distance_sq <= 0.48 ** 2
+    ring = (distance_sq >= 0.77 ** 2) & (distance_sq <= 0.96 ** 2)
+    core_gold = gold[core].mean()
+    ring_gold = gold[ring].mean()
+    ring_is_neutral = np.median(saturation[ring]) <= 45
+    if core_gold >= 0.55 and ring_gold <= 0.30 and ring_is_neutral:
+        return "two-tone"
+    if core_gold >= 0.55 and ring_gold >= 0.55:
+        return "gold"
+    if (core_gold <= 0.20 and ring_gold <= 0.20
+            and np.median(saturation[core]) <= 45 and ring_is_neutral):
+        return "silver"
+    return "unknown"
+
+
+def classify_detected_coins(image_rgb, coins):
+    """Estimate face values for current 1-, 2-, 5- and 10-baht coins."""
+    image_hsv = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2HSV)
+    colors = [coin_color(image_hsv, coin) for coin in coins]
+    values = []
+    scales = []
+    for coin, color in zip(coins, colors):
+        value = coin.get("denom")
+        if value not in DENOMINATIONS:
+            value = {"two-tone": 10, "gold": 2}.get(color)
+        values.append(value)
+        if value is not None and coin["radius"] > 0:
+            scales.append(2 * coin["radius"] / COIN_DIAMETER_MM[value])
+
+    # A single silver coin gives no reference for the camera scale.
+    if scales and max(scales) / min(scales) <= 1.12:
+        pixels_per_mm = float(np.median(scales))
+        for index, (coin, color) in enumerate(zip(coins, colors)):
+            if values[index] is not None or color != "silver":
+                continue
+            diameter = 2 * coin["radius"] / pixels_per_mm
+            nearest = min((1, 5), key=lambda value: abs(diameter - COIN_DIAMETER_MM[value]))
+            if abs(diameter - COIN_DIAMETER_MM[nearest]) <= 1.5:
+                values[index] = nearest
+
+    return [dict(coin, denom=value) for coin, value in zip(coins, values)]
+
+
 def summarize_detected_coins(coins):
-    """Use the detector's optional denom field and the team's tally when available."""
+    """Summarize classified coins using the team's tally when available."""
     values = [coin.get("denom") for coin in coins]
     values = [value if value in DENOMINATIONS else None for value in values]
     tally_class = getattr(coin_tally, "CoinTally", None)
@@ -113,6 +239,15 @@ def summarize_detected_coins(coins):
         values.count(None),
         sum(value for value in values if value is not None),
     )
+
+
+def preview_image(image_rgb):
+    height, width = image_rgb.shape[:2]
+    scale = min(PREVIEW_MAX_WIDTH / width, PREVIEW_MAX_HEIGHT / height, 1)
+    if scale == 1:
+        return image_rgb
+    size = (max(1, round(width * scale)), max(1, round(height * scale)))
+    return cv2.resize(image_rgb, size, interpolation=cv2.INTER_AREA)
 
 
 def hide_sample():
@@ -146,14 +281,17 @@ def reset_on_image_change(image_key):
 
 
 def main():
-    st.set_page_config(page_title="นับเหรียญไทยจากภาพ")
-    st.title("นับเหรียญไทยจากภาพ")
-    st.caption("ถ่ายภาพจากด้านบน ใช้พื้นหลังเรียบ และวางเหรียญแยกจากกัน")
+    st.set_page_config(page_title="Coin · นับเหรียญไทยจากภาพ")
+    st.html(PAGE_STYLE)
+    with st.container(key="coin_header"):
+        st.title("นับเหรียญไทยจากภาพ")
+        st.caption("ถ่ายจากด้านบน ใช้พื้นหลังสีเรียบ และเว้นระยะระหว่างเหรียญ")
 
     if detect_coins is None:
         st.info("โหมดเดโม · ใช้ตำแหน่งเหรียญจำลองในรูปตัวอย่าง")
 
-    image_key, data = select_image()
+    with st.container(border=True, key="coin_upload"):
+        image_key, data = select_image()
     reset_on_image_change(image_key)
 
     sample_coins = []
@@ -166,31 +304,40 @@ def main():
         if image_rgb is None:
             st.error("เปิดรูปไม่ได้ กรุณาเลือกไฟล์ JPG หรือ PNG ที่เปิดได้")
             return
-        for warning in image_quality_warnings(image_rgb):
-            st.warning(warning)
+    quality_warnings = image_quality_warnings(image_rgb) if image_key != "sample" else []
 
     if detect_coins is None and image_key != "sample":
-        st.image(image_rgb, caption="ภาพที่อัปโหลด")
-        st.warning("ยังตรวจจับเหรียญในภาพอัปโหลดไม่ได้ในโหมดเดโม ลองกดดูภาพตัวอย่างด้านบน")
+        with st.container(border=True, key="coin_result"):
+            st.image(preview_image(image_rgb), caption="ภาพที่อัปโหลด")
+            for warning in quality_warnings:
+                st.warning(warning)
+            st.warning("ยังตรวจจับเหรียญในภาพอัปโหลดไม่ได้ในโหมดเดโม ลองกดดูภาพตัวอย่างด้านบน")
         return
 
     if "detected_coins" not in st.session_state:
-        st.session_state.detected_coins = (
-            sample_coins if detect_coins is None else detect_coins(image_rgb)
-        )
+        detected = sample_coins if detect_coins is None else detect_coins(image_rgb)
+        st.session_state.detected_coins = classify_detected_coins(image_rgb, detected)
     coins = st.session_state.detected_coins
-    st.metric("เหรียญที่ตรวจพบ", f"{len(coins)} เหรียญ")
-    st.image(annotate_image(image_rgb, coins), caption="ภาพพร้อมวงและหมายเลขเหรียญ")
-    if not coins:
-        st.warning("ไม่พบเหรียญในภาพ")
-        return
+    if image_key != "sample" and coins:
+        quality_warnings.extend(coin_quality_warnings(image_rgb, coins))
 
-    if image_key == "sample" and detect_coins is None:
-        return
+    with st.container(border=True, key="coin_result"):
+        st.metric("เหรียญที่ตรวจพบ", f"{len(coins)} เหรียญ")
+        st.image(
+            preview_image(annotate_image(image_rgb, coins)),
+            caption="ภาพพร้อมวงและหมายเลขเหรียญ",
+        )
+        for warning in quality_warnings:
+            st.warning(warning)
+        if not coins:
+            st.warning("ไม่พบเหรียญในภาพ")
+            return
 
+    st.subheader("สรุปมูลค่า")
+    st.caption("ประเมินจากสีและขนาดสัมพัทธ์ของเหรียญไทย 1, 2, 5 และ 10 บาท")
     counts, unassigned, total = summarize_detected_coins(coins)
     if unassigned == len(coins):
-        st.caption("ยอดเงินจะแสดงเมื่อระบบระบุชนิดเหรียญได้")
+        st.caption("ยังระบุชนิดเหรียญไม่ได้ ลองถ่ายจากด้านบนและให้เห็นสีเหรียญชัดเจน")
         return
     if unassigned:
         st.metric("ยอดเฉพาะเหรียญที่ระบุชนิดได้", f"{total} บาท")
