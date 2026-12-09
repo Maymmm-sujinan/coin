@@ -1,6 +1,8 @@
 # ไฟล์นี้คือ "ตรรกะ" ล้วน ๆ: เก็บเหรียญ กำหนดชนิด และคำนวณจำนวน/ยอดเงิน (ไม่ยุ่งกับกล้องหรือหน้าจอ)
 from __future__ import annotations  # ให้เขียน type hint แบบใหม่ได้แม้ใช้ Python รุ่นเก่า
 
+import csv
+from io import StringIO
 from dataclasses import dataclass  # ตัวช่วยสร้างคลาสเก็บข้อมูลโดยไม่ต้องเขียน __init__ เอง
 from typing import Callable, Dict, List, Optional  # ชนิดข้อมูลที่ใช้ระบุใน type hint
 
@@ -94,23 +96,7 @@ class CoinTally:  # ตัวเก็บเหรียญทั้งหมด
         return STATUS_COMPLETE  # ทุกเหรียญระบุชนิดแล้ว สถานะ "complete" = ยอดรวมครบ
 
     def summary(self) -> Dict[str, object]:  # รวมทุกอย่างที่หน้าแอปต้องใช้ไว้ในก้อนเดียว
-        status = self.status()  # สถานะยอดรวมตอนนี้
-        total = self.total()  # ยอดเงินรวมของเหรียญที่ระบุชนิดแล้ว
-        left = self.unassigned()  # จำนวนเหรียญที่ยังระบุชนิดไม่ได้
-        if status == STATUS_COMPLETE:  # กรณียอดครบ
-            label = f"ยอดรวมครบ {total} บาท"  # ข้อความสำหรับแสดงบนหน้าแอป
-        elif status == STATUS_PARTIAL:  # กรณียอดบางส่วน
-            label = f"ยอดบางส่วน {total} บาท เหลือ {left} เหรียญที่ยังระบุชนิดไม่ได้"  # บอกด้วยว่าเหลือกี่เหรียญ
-        else:  # กรณีไม่มีเหรียญ
-            label = "ยังไม่มีเหรียญ"  # ข้อความเมื่อยังไม่ได้ตรวจเจออะไร
-        return {  # ส่งกลับเป็น dict เพื่อให้หน้าแอปหยิบไปใช้ได้ตรง ๆ
-            "assigned": self.assigned(),  # จำนวนเหรียญที่ระบุชนิดได้
-            "unassigned": left,  # จำนวนเหรียญที่ยังระบุไม่ได้
-            "total": total,  # ยอดรวมของเหรียญที่ระบุแล้ว (บาท)
-            "counts": self.counts(),  # จำนวนแยกตามชนิด
-            "status": status,  # รหัสสถานะ: empty / partial / complete
-            "label": label,  # ข้อความสรุปพร้อมแสดง
-        }  # ปิด dict
+        return summarize_denominations(c.denom for c in self._coins.values())
 
     # ---------- แจ้งเตือนเมื่อมีการเปลี่ยนแปลง (ใช้อัปเดตหน้าจอทันที) ----------
     def subscribe(self, callback: Callable[["CoinTally"], None]) -> None:  # ลงทะเบียนฟังก์ชันที่อยากให้ถูกเรียกเมื่อข้อมูลเปลี่ยน
@@ -119,3 +105,55 @@ class CoinTally:  # ตัวเก็บเหรียญทั้งหมด
     def _notify(self) -> None:  # เรียกฟังก์ชันที่ลงทะเบียนไว้ทุกตัว
         for cb in self._listeners:  # วนทีละฟังก์ชัน
             cb(self)  # เรียกโดยส่ง tally ตัวนี้ไปให้ ผู้ฟังจะอ่านยอดใหม่ได้เอง
+
+
+def summarize_denominations(values):
+    """Summarize face values without needing image coordinates."""
+    counts = dict.fromkeys(SUPPORTED_DENOMS, 0)
+    unassigned = 0
+    for value in values:
+        CoinTally._check(value)
+        if value is None:
+            unassigned += 1
+        else:
+            counts[value] += 1
+
+    assigned = sum(counts.values())
+    total = sum(value * count for value, count in counts.items())
+    if unassigned:
+        status = STATUS_PARTIAL
+        label = f"ยอดบางส่วน {total} บาท เหลือ {unassigned} เหรียญที่ยังระบุชนิดไม่ได้"
+    elif assigned:
+        status = STATUS_COMPLETE
+        label = f"ยอดรวมครบ {total} บาท"
+    else:
+        status = STATUS_EMPTY
+        label = "ยังไม่มีเหรียญ"
+
+    return {
+        "assigned": assigned,
+        "unassigned": unassigned,
+        "total": total,
+        "counts": counts,
+        "status": status,
+        "label": label,
+    }
+
+
+def export_summary_csv(summary, *, partial_detection=False):
+    """Export the tally as a Thai UTF-8 CSV with an explicit total status."""
+    output = StringIO(newline="")
+    report = csv.writer(output)
+    report.writerow(("รายการ", "จำนวนเหรียญ", "ยอดเงิน (บาท)"))
+    for value in SUPPORTED_DENOMS:
+        count = summary["counts"][value]
+        report.writerow((f"เหรียญ {value} บาท", count, count * value))
+    report.writerow(("ยังระบุชนิดไม่ได้", summary["unassigned"], ""))
+    if not summary["assigned"]:
+        label, total = "ยอดเงินยังไม่ทราบ", ""
+    elif summary["status"] == STATUS_COMPLETE and not partial_detection:
+        label, total = "ยอดรวม", summary["total"]
+    else:
+        label, total = "ยอดบางส่วน", summary["total"]
+    report.writerow((label, summary["assigned"], total))
+    return output.getvalue().encode("utf-8-sig")
