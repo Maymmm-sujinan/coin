@@ -1,4 +1,4 @@
-"""Local SQLite history shared by the Streamlit app and Flask API."""
+"""Local SQLite history for the Streamlit app."""
 
 from contextlib import closing
 from datetime import datetime, timezone
