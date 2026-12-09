@@ -8,12 +8,14 @@ from zoneinfo import ZoneInfo
 import cv2
 import numpy as np
 import streamlit as st
+from requests import RequestException
+
+from analysis_client import analyze_for_web
 
 
 from coin_analysis import (
     COIN_DIAMETER_MM,
     DENOMINATIONS,
-    analyze_coins,
     coin_quality_warnings,
     coin_tally,
     decode_image,
@@ -474,6 +476,10 @@ def review_coins(image_rgb, coins):
             else:
                 st.markdown(f"**{status(selected)}**")
             st.caption(f"ผลเดิมจากระบบ · {coin_value_label(coin['denom'])}")
+            if values[selected] is None and coin.get("suggested") is not None:
+                st.caption(
+                    f"แนะนำ {coin['suggested']} บาท · คะแนน {coin['confidence']:.0%}"
+                )
 
             value_key = f"review_value_{revision}_{selected}"
             if value_key not in st.session_state:
@@ -577,13 +583,13 @@ def show_history(home_page):
             ])
 
 
-def show_lighting_comparison(image_rgb, coins, *, close_coins, enhanced_lighting, sharpen):
+def show_lighting_comparison(image_rgb, data, coins, *, close_coins, enhanced_lighting, sharpen):
     """Compare the same image with the standard and enhanced-lighting pipeline."""
     alternative_mode = (close_coins, not enhanced_lighting, sharpen)
     cached = st.session_state.get("lighting_comparison")
     if cached is None or cached[0] != alternative_mode:
-        alternative, _ = analyze_coins(
-            image_rgb, close_coins=close_coins, enhance_lighting=not enhanced_lighting, sharpen=sharpen,
+        alternative, _ = analyze_for_web(
+            image_rgb, data, close_coins=close_coins, enhance_lighting=not enhanced_lighting, sharpen=sharpen,
         )
         st.session_state.lighting_comparison = (alternative_mode, alternative)
     else:
@@ -715,14 +721,17 @@ def show_counter(history_page):
 
     if ("coin_analysis" not in st.session_state
             or st.session_state.get("coin_analysis_options") != options):
-        st.session_state.coin_analysis = analyze_coins(
-            image_rgb,
-            close_coins=close_coins,
-            enhance_lighting=enhanced_lighting,
-            sharpen=sharpen,
-            verify_outlines=data is not None,
-            fallback_coins=sample_coins,
-        )
+        try:
+            st.session_state.coin_analysis = analyze_for_web(
+                image_rgb, data,
+                close_coins=close_coins,
+                enhance_lighting=enhanced_lighting,
+                sharpen=sharpen,
+                fallback_coins=sample_coins,
+            )
+        except RequestException:
+            result.error("ติดต่อเซิร์ฟเวอร์วิเคราะห์ไม่ได้ หรือเซิร์ฟเวอร์อ่านภาพไม่สำเร็จ")
+            return
         st.session_state.coin_analysis_options = options
         st.session_state.analysis_revision = st.session_state.get("analysis_revision", 0) + 1
         st.session_state.coin_reviews = {}
@@ -741,10 +750,13 @@ def show_counter(history_page):
         show_image(annotate_image(image_rgb, coins), caption)
         show_quality_warnings(quality_warnings)
         if compare_lighting:
-            show_lighting_comparison(
-                image_rgb, coins, close_coins=close_coins, enhanced_lighting=enhanced_lighting,
-                sharpen=sharpen,
-            )
+            try:
+                show_lighting_comparison(
+                    image_rgb, data, coins, close_coins=close_coins,
+                    enhanced_lighting=enhanced_lighting, sharpen=sharpen,
+                )
+            except RequestException:
+                st.error("โหลดผลเปรียบเทียบจากเซิร์ฟเวอร์ไม่ได้")
         if not coins:
             st.warning("ยังไม่มีวงที่ยืนยันได้" if excluded else "ไม่พบเหรียญในภาพ")
             return
