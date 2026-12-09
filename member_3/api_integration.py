@@ -3,7 +3,7 @@
 import cv2
 import server
 
-from member_1_detection.coin_detection import detect_coins
+from member_1.coin_detection import detect_coins
 
 
 def detect_team_coins(image_bgr):

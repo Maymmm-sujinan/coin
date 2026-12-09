@@ -12,7 +12,7 @@ import streamlit as st
 import requests
 
 
-from member_3_web.coin_analysis import (
+from member_3.coin_analysis import (
     COIN_DIAMETER_MM,
     DENOMINATIONS,
     analyze_coins,
@@ -23,8 +23,8 @@ from member_3_web.coin_analysis import (
     image_quality_warnings,
     summarize_detected_coins,
 )
-from member_1_detection.coin_export import export_summary_csv
-from member_1_detection.coin_history import get_analysis, get_analysis_image, list_analyses, save_analysis
+from member_1.coin_export import export_summary_csv
+from member_1.coin_history import get_analysis, get_analysis_image, list_analyses, save_analysis
 
 
 PREVIEW_MAX_WIDTH = 640
@@ -397,18 +397,13 @@ def show_image(image_rgb, caption, *, zoomable=True):
 
 
 def select_image():
-    from_camera = st.toggle("ใช้กล้องแทนไฟล์")
-    if from_camera:
-        st.caption("จัดเหรียญให้อยู่ในภาพ แล้วกด Take Photo (ถ่ายภาพ) เพื่อเริ่มนับ")
-        upload = st.camera_input("ถ่ายภาพเหรียญ")
-    else:
-        upload = st.file_uploader(
-            "อัปโหลดภาพ 1 ไฟล์ (JPG หรือ PNG)",
-            type=("jpg", "jpeg", "png"),
-            accept_multiple_files=False,
-        )
-        if upload is not None:
-            st.caption("ต้องการเปลี่ยนภาพ ให้กด × ที่ไฟล์เดิมแล้วเลือกภาพใหม่")
+    upload = st.file_uploader(
+        "อัปโหลดภาพ 1 ไฟล์ (JPG หรือ PNG)",
+        type=("jpg", "jpeg", "png"),
+        accept_multiple_files=False,
+    )
+    if upload is not None:
+        st.caption("ต้องการเปลี่ยนภาพ ให้กด × ที่ไฟล์เดิมแล้วเลือกภาพใหม่")
     show_sample = st.session_state.get("show_sample", False)
     label = "ซ่อนภาพตัวอย่าง" if show_sample else "กดเพื่อดูภาพตัวอย่าง"
     with st.container(key="sample_open" if show_sample else "sample_closed"):
@@ -418,7 +413,7 @@ def select_image():
     if upload is None:
         return ("sample" if show_sample else "no-upload"), None
     data = upload.getvalue()
-    return ("camera" if from_camera else "upload", upload.name, sha256(data).hexdigest()), data
+    return ("upload", upload.name, sha256(data).hexdigest()), data
 
 
 def coin_value_label(value):
@@ -698,7 +693,7 @@ def show_photo_tips(result):
 def show_counter(history_page):
     with st.container(key="coin_header"):
         st.title("นับเหรียญไทยจากภาพ")
-        st.caption("อัปโหลดหรือถ่ายภาพเพื่อดูจำนวนเหรียญและประเมินยอดเงิน")
+        st.caption("อัปโหลดภาพเพื่อดูจำนวนเหรียญและประเมินยอดเงิน")
         if st.button("เปิดประวัติผลนับ"):
             st.switch_page(history_page)
 
@@ -735,10 +730,7 @@ def show_counter(history_page):
     else:
         image_rgb = decode_image(data)
         if image_rgb is None:
-            if image_key[0] == "camera":
-                controls.error("อ่านภาพจากกล้องไม่ได้ กรุณาถ่ายใหม่")
-            else:
-                controls.error("เปิดรูปไม่ได้ กรุณาเลือกไฟล์ JPG หรือ PNG ที่เปิดได้")
+            controls.error("เปิดรูปไม่ได้ กรุณาเลือกไฟล์ JPG หรือ PNG ที่เปิดได้")
             return
     quality_warnings = image_quality_warnings(image_rgb) if image_key != "sample" else []
 
@@ -784,8 +776,6 @@ def show_counter(history_page):
         st.metric("เหรียญที่ตรวจพบ", f"{len(coins)} เหรียญ")
         if image_key == "sample":
             caption, source_label = "ภาพตัวอย่างพร้อมวงเหรียญ", "รูปตัวอย่าง"
-        elif image_key[0] == "camera":
-            caption, source_label = "ภาพจากกล้องพร้อมวงเหรียญ", "ถ่ายจากกล้อง"
         else:
             caption, source_label = "ภาพอัปโหลดพร้อมวงเหรียญ", "อัปโหลดภาพ"
         show_image(annotate_image(image_rgb, coins), caption)

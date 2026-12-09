@@ -5,16 +5,16 @@ import numpy as np
 
 
 try:
-    from member_1_detection.coin_detection import detect_coins, find_coins, refine_circles
+    from member_1.coin_detection import detect_coins, find_coins, refine_circles
 except ModuleNotFoundError as error:
-    if error.name not in ("member_1_detection", "member_1_detection.coin_detection"):
+    if error.name not in ("member_1", "member_1.coin_detection"):
         raise
     detect_coins = None
 
 try:
-    from member_2_classification import coin_tally
+    from member_2 import coin_tally
 except ModuleNotFoundError as error:
-    if error.name not in ("member_2_classification", "member_2_classification.coin_tally"):
+    if error.name not in ("member_2", "member_2.coin_tally"):
         raise
     coin_tally = None
 

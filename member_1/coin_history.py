@@ -7,7 +7,7 @@ import json
 import os
 import sqlite3
 
-from member_2_classification.coin_tally import summarize_denominations
+from member_2.coin_tally import summarize_denominations
 
 SOURCES = ("รูปตัวอย่าง", "อัปโหลดภาพ", "ถ่ายจากกล้อง")
 

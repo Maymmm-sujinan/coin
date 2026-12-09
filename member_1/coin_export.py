@@ -3,7 +3,7 @@
 import csv
 from io import StringIO
 
-from member_2_classification.coin_tally import STATUS_COMPLETE, SUPPORTED_DENOMS
+from member_2.coin_tally import STATUS_COMPLETE, SUPPORTED_DENOMS
 
 
 def export_summary_csv(summary, *, partial_detection=False):
