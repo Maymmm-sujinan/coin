@@ -1,9 +1,9 @@
 # coin
 ## โครงสร้างโปรเจกต์
 
-- `member_1_detection/` ตรวจจับตำแหน่งและรัศมีเหรียญ
-- `member_2_classification/` สรุปยอดในเว็บหลัก และ `api_demo/` เก็บเซิร์ฟเวอร์กับโค้ดประกอบต้นฉบับของคนที่ 2
-- `member_3_web/` หน้า Streamlit ประวัติผลนับ และโค้ดเชื่อมผลวิเคราะห์
+- `member_1_detection/` ตรวจจับตำแหน่งและรัศมีเหรียญ จัดเก็บและอ่านประวัติ และสร้างไฟล์ CSV
+- `member_2_classification/` สรุปยอดในเว็บหลัก และ `api/` เก็บเซิร์ฟเวอร์กับโค้ดประกอบต้นฉบับของคนที่ 2
+- `member_3_web/` หน้า Streamlit ปุ่มบันทึกและดาวน์โหลด หน้าประวัติ และโค้ดเชื่อมผลวิเคราะห์
 
 ## เปิด Streamlit พร้อม FastAPI ของทีม
 
@@ -16,7 +16,7 @@ python3 -m pip install -r requirements.txt
 เปิดเซิร์ฟเวอร์ใน Terminal แท็บแรก
 
 ```sh
-python3 -m uvicorn --app-dir member_2_classification/api_demo server:app --host 127.0.0.1 --port 8000
+python3 -m uvicorn --app-dir member_2_classification/api member_3_web.api_integration:app --host 127.0.0.1 --port 8000
 ```
 
 เปิดเว็บหลักในอีกแท็บจากโฟลเดอร์เดียวกัน
@@ -25,7 +25,10 @@ python3 -m uvicorn --app-dir member_2_classification/api_demo server:app --host 
 python3 -m streamlit run member_3_web/app.py
 ```
 
-รูปจากกล้องและไฟล์จะส่งไปที่ `POST /api/detect` ของคนที่ 2 หน้า Streamlit
+รูปจากกล้องและไฟล์จะส่งไปที่ `POST /api/detect` ของคนที่ 2 ตัวเชื่อม
+`member_3_web/api_integration.py` ให้ API เรียก `coin_detection.py` ของคนที่ 1
+เพื่อหาตำแหน่งและรัศมี ส่วน FastAPI และตัวจำแนกของคนที่ 2 จัดการคำแนะนำชนิด
+แล้วคืนผลให้หน้าเว็บของคนที่ 3 หน้า Streamlit
 ปรับพิกัดวงจากขนาดภาพของ API กลับเป็นขนาดภาพที่แสดง แล้วให้ผู้ใช้ตรวจ แก้ และบันทึกประวัติ
 การปรับแสงและเพิ่มความคมทำบนหน้าเว็บก่อนส่งภาพไปตรวจจับ
 

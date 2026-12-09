@@ -17,14 +17,14 @@ from member_3_web.coin_analysis import (
     DENOMINATIONS,
     analyze_coins,
     coin_quality_warnings,
-    coin_tally,
     decode_image,
     detect_coins,
     enhance_coin_lighting,
     image_quality_warnings,
     summarize_detected_coins,
 )
-from member_3_web.coin_history import get_analysis, get_analysis_image, list_analyses, save_analysis
+from member_1_detection.coin_export import export_summary_csv
+from member_1_detection.coin_history import get_analysis, get_analysis_image, list_analyses, save_analysis
 
 
 PREVIEW_MAX_WIDTH = 640
@@ -807,15 +807,13 @@ def show_counter(history_page):
     counts, unassigned, total = summary["counts"], summary["unassigned"], summary["total"]
     with controls, st.container(key="coin_summary"):
         st.subheader("สรุปมูลค่า")
-        export_csv = getattr(coin_tally, "export_summary_csv", None)
-        if export_csv is not None:
-            st.download_button(
-                "ดาวน์โหลดสรุปยอด CSV",
-                data=export_csv(summary, partial_detection=bool(excluded)),
-                file_name="coin-summary.csv",
-                mime="text/csv",
-                on_click="ignore",
-            )
+        st.download_button(
+            "ดาวน์โหลดสรุปยอด CSV",
+            data=export_summary_csv(summary, partial_detection=bool(excluded)),
+            file_name="coin-summary.csv",
+            mime="text/csv",
+            on_click="ignore",
+        )
         st.caption("เก็บยอดและภาพพร้อมวงเหรียญไว้ในประวัติ")
         if st.button("บันทึกผลนับ"):
             try:
