@@ -3,11 +3,14 @@
 from statistics import median
 
 import cv2
-from fastapi import File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 
 from classifier import classify, extract_features, scale_from_coin
-from coin_analysis import analyze_coins, decode_image, DENOMINATIONS
-from server import MAX_UPLOAD, app
+from coin_analysis import DENOMINATIONS, analyze_coins, decode_image
+
+
+MAX_UPLOAD = 20 * 1024 * 1024
+app = FastAPI(title="Coin Analysis")
 
 
 @app.post("/api/streamlit/analyze")

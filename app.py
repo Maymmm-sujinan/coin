@@ -2,20 +2,20 @@ from base64 import b64encode
 from datetime import datetime
 from hashlib import sha256
 from html import escape
+import os
 from sqlite3 import Error as DatabaseError
 from zoneinfo import ZoneInfo
 
 import cv2
 import numpy as np
 import streamlit as st
-from requests import RequestException
-
-from analysis_client import analyze_for_web
+import requests
 
 
 from coin_analysis import (
     COIN_DIAMETER_MM,
     DENOMINATIONS,
+    analyze_coins,
     coin_quality_warnings,
     coin_tally,
     decode_image,
@@ -583,6 +583,29 @@ def show_history(home_page):
             ])
 
 
+def analyze_for_web(image_rgb, data, *, close_coins, enhance_lighting, sharpen, fallback_coins=()):
+    options = {
+        "close_coins": close_coins,
+        "enhance_lighting": enhance_lighting,
+        "sharpen": sharpen,
+    }
+    service_url = os.environ.get("COIN_API_URL", "").rstrip("/")
+    if data is None or not service_url:
+        return analyze_coins(
+            image_rgb, verify_outlines=data is not None, fallback_coins=fallback_coins, **options
+        )
+
+    response = requests.post(
+        f"{service_url}/api/streamlit/analyze",
+        files={"file": ("coin-image", data)},
+        data={key: str(value).lower() for key, value in options.items()},
+        timeout=(3, 30),
+    )
+    response.raise_for_status()
+    result = response.json()
+    return result["coins"], result["excluded"]
+
+
 def show_lighting_comparison(image_rgb, data, coins, *, close_coins, enhanced_lighting, sharpen):
     """Compare the same image with the standard and enhanced-lighting pipeline."""
     alternative_mode = (close_coins, not enhanced_lighting, sharpen)
@@ -729,7 +752,7 @@ def show_counter(history_page):
                 sharpen=sharpen,
                 fallback_coins=sample_coins,
             )
-        except RequestException:
+        except requests.RequestException:
             result.error("ติดต่อเซิร์ฟเวอร์วิเคราะห์ไม่ได้ หรือเซิร์ฟเวอร์อ่านภาพไม่สำเร็จ")
             return
         st.session_state.coin_analysis_options = options
@@ -755,7 +778,7 @@ def show_counter(history_page):
                     image_rgb, data, coins, close_coins=close_coins,
                     enhanced_lighting=enhanced_lighting, sharpen=sharpen,
                 )
-            except RequestException:
+            except requests.RequestException:
                 st.error("โหลดผลเปรียบเทียบจากเซิร์ฟเวอร์ไม่ได้")
         if not coins:
             st.warning("ยังไม่มีวงที่ยืนยันได้" if excluded else "ไม่พบเหรียญในภาพ")
