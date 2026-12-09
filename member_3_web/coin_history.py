@@ -7,13 +7,13 @@ import json
 import os
 import sqlite3
 
-from coin_tally import summarize_denominations
+from member_2_classification.coin_tally import summarize_denominations
 
 SOURCES = ("รูปตัวอย่าง", "อัปโหลดภาพ", "ถ่ายจากกล้อง")
 
 
 def connect():
-    path = os.environ.get("COIN_HISTORY_DB", str(Path(__file__).with_name("coin_history.sqlite3")))
+    path = os.environ.get("COIN_HISTORY_DB", str(Path(__file__).resolve().parents[1] / "coin_history.sqlite3"))
     connection = sqlite3.connect(path)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")

@@ -12,7 +12,7 @@ import streamlit as st
 import requests
 
 
-from coin_analysis import (
+from member_3_web.coin_analysis import (
     COIN_DIAMETER_MM,
     DENOMINATIONS,
     analyze_coins,
@@ -24,7 +24,7 @@ from coin_analysis import (
     image_quality_warnings,
     summarize_detected_coins,
 )
-from coin_history import get_analysis, get_analysis_image, list_analyses, save_analysis
+from member_3_web.coin_history import get_analysis, get_analysis_image, list_analyses, save_analysis
 
 
 PREVIEW_MAX_WIDTH = 640
@@ -583,27 +583,44 @@ def show_history(home_page):
             ])
 
 
+def coin_api_url():
+    return os.environ.get("COIN_API_URL", "http://127.0.0.1:8000").rstrip("/")
+
+
 def analyze_for_web(image_rgb, data, *, close_coins, enhance_lighting, sharpen, fallback_coins=()):
     options = {
         "close_coins": close_coins,
         "enhance_lighting": enhance_lighting,
         "sharpen": sharpen,
     }
-    service_url = os.environ.get("COIN_API_URL", "").rstrip("/")
+    service_url = coin_api_url()
     if data is None or not service_url:
         return analyze_coins(
             image_rgb, verify_outlines=data is not None, fallback_coins=fallback_coins, **options
         )
 
+    image_to_send = enhance_coin_lighting(image_rgb) if enhance_lighting else image_rgb
+    if sharpen:
+        blurred = cv2.GaussianBlur(image_to_send, (0, 0), 1.2)
+        image_to_send = cv2.addWeighted(image_to_send, 1.5, blurred, -0.5, 0)
     response = requests.post(
-        f"{service_url}/api/streamlit/analyze",
-        files={"file": ("coin-image", data)},
-        data={key: str(value).lower() for key, value in options.items()},
+        f"{service_url}/api/detect",
+        files={"file": ("coin-image.jpg", jpeg_bytes(image_to_send), "image/jpeg")},
         timeout=(3, 30),
     )
     response.raise_for_status()
     result = response.json()
-    return result["coins"], result["excluded"]
+    height, width = image_rgb.shape[:2]
+    # The original API detects in its resized image. Convert back for overlays and crops.
+    scale_x = width / result["image"]["width"]
+    scale_y = height / result["image"]["height"]
+    radius_scale = (scale_x + scale_y) / 2
+    coins = [
+        dict(coin, id=index, x=coin["x"] * scale_x, y=coin["y"] * scale_y,
+             radius=coin["r"] * radius_scale)
+        for index, coin in enumerate(result["coins"], start=1)
+    ]
+    return coins, 0
 
 
 def show_lighting_comparison(image_rgb, data, coins, *, close_coins, enhanced_lighting, sharpen):
@@ -736,7 +753,8 @@ def show_counter(history_page):
     enhanced_lighting = compare_lighting = sharpen = False
     if data is not None:
         with controls, st.expander("ตัวเลือกช่วยตรวจจับ"):
-            close_coins = st.checkbox("ตรวจเหรียญที่วางชิดกัน", value=True)
+            if not coin_api_url():
+                close_coins = st.checkbox("ตรวจเหรียญที่วางชิดกัน", value=True)
             enhanced_lighting = st.checkbox("ปรับแสงเฉพาะจุด (CLAHE)")
             compare_lighting = st.checkbox("เปรียบเทียบก่อน–หลังปรับแสง")
             sharpen = st.checkbox("ปรับความคมก่อนตรวจจับ")
